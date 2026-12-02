@@ -1,0 +1,33 @@
+# Runs automation Wait steps and closes stale flow runs. Both endpoints
+# answer 503 until AUTOMATION_CRON_SECRET is set on the deployment.
+name: Automation timer
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: automation-timer
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Run due automation steps and flow timeouts
+        env:
+          SECRET: ${{ secrets.AUTOMATION_CRON_SECRET }}
+          BASE: https://whatsappcrm-five.vercel.app
+        run: |
+          set -u
+          fail=0
+          for path in /api/automations/cron /api/flows/cron; do
+            code=$(curl -sS -o /tmp/out -w '%{http_code}' --max-time 60 -H "x-cron-secret: $SECRET" "$BASE$path") || code=000
+            echo "$path -> $code $(head -c 200 /tmp/out)"
+            [ "$code" = 200 ] || fail=1
+          done
+          exit $fail
