@@ -22,6 +22,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import {
+  sendContactRequest,
   sendTextMessage,
   sendTemplateMessage,
   sendMediaMessage,
@@ -55,6 +56,7 @@ export const VALID_MESSAGE_TYPES = [
   'text',
   'template',
   'interactive',
+  'contact_request',
   ...MEDIA_KINDS,
 ] as const;
 
@@ -138,7 +140,10 @@ export function validateSendMessageParams(params: {
     );
   }
 
-  if (messageType === 'text' && !contentText) {
+  if (
+    (messageType === 'text' || messageType === 'contact_request') &&
+    !contentText
+  ) {
     throw new SendMessageError(
       'bad_request',
       'content_text is required for text messages',
@@ -401,7 +406,9 @@ export async function sendMessageToConversation(
       });
       return result.messageId;
     }
-    const result = await sendTextMessage({
+    const sendText =
+      messageType === 'contact_request' ? sendContactRequest : sendTextMessage;
+    const result = await sendText({
       phoneNumberId: config.phone_number_id,
       accessToken,
       to: phone,
@@ -486,7 +493,7 @@ export async function sendMessageToConversation(
       conversation_id: conversationId,
       sender_type: 'agent',
       sender_id: senderId ?? null,
-      content_type: messageType,
+      content_type: messageType === 'contact_request' ? 'text' : messageType,
       content_text: persistedText,
       media_url:
         messageType === 'template'

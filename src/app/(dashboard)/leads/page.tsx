@@ -11,6 +11,7 @@ import { getDateLocale } from '@/i18n/date-locale';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
 import { leadListsChanged, useLeadLists } from '@/hooks/use-lead-lists';
+import { ContactPhone } from '@/components/leads/contact-phone';
 import { LeadFields } from '@/components/leads/lead-fields';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -96,7 +97,7 @@ function Leads() {
         (l) =>
           matchesView(l, view, today, now) &&
           (!stage || l.stage === stage) &&
-          (!term || `${l.name} ${l.handle} ${l.note ?? ''}`.toLowerCase().includes(term)),
+          (!term || `${l.name} ${l.handle} ${l.phone ?? ''} ${l.note ?? ''}`.toLowerCase().includes(term)),
       ),
       view,
     );
@@ -239,17 +240,18 @@ function Leads() {
       ) : (
         <ul className="divide-y divide-border rounded-xl border border-border bg-card">
           {shown.map((lead) => {
-            const left = replyTimeLeft(lead.lastInboundAt, now);
+            const left = lead.reachable ? replyTimeLeft(lead.lastInboundAt, now) : 0;
             const hours = Math.floor(left / 3_600_000);
             return (
               <li key={lead.contactId} className="grid gap-3 p-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] lg:items-center">
                 <div className="min-w-0">
                   <div className="flex items-baseline gap-2">
-                    <span className="truncate font-medium text-foreground">{lead.name}</span>
-                    {lead.handle && lead.handle !== lead.name && (
+                    <span className="truncate font-medium text-foreground">{lead.name || t('noName')}</span>
+                    {!lead.phone && lead.handle.startsWith('@') && lead.handle !== lead.name && (
                       <span className="shrink-0 text-xs text-muted-foreground">{lead.handle}</span>
                     )}
                   </div>
+                  <ContactPhone phone={lead.phone} askIn={left > 0 ? lead.conversationId : null} />
                   {lead.lastMessage && <p className="mt-0.5 truncate text-xs text-muted-foreground">{lead.lastMessage}</p>}
                   <p
                     className={cn(
@@ -261,7 +263,7 @@ function Leads() {
                       ? hours > 0
                         ? t('hoursLeft', { count: hours })
                         : t('minutesLeft', { count: Math.max(1, Math.floor(left / 60_000)) })
-                      : t('templateOnly')}
+                      : t(lead.reachable ? 'templateOnly' : 'unreachable')}
                     {lead.lastInboundAt && (
                       <span className="font-normal text-muted-foreground">
                         {' · '}
@@ -283,7 +285,7 @@ function Leads() {
                     className="inline-flex h-9 w-28 items-center justify-center gap-2 rounded-lg border border-border text-sm font-medium text-foreground transition-colors hover:bg-muted"
                   >
                     <MessageSquare className="h-4 w-4" />
-                    {t(left > 0 ? 'openChat' : 'followUpButton')}
+                    {t(left > 0 || !lead.reachable ? 'openChat' : 'followUpButton')}
                   </Link>
                 ) : (
                   <span className="w-28 text-center text-xs text-muted-foreground">{t('noChat')}</span>

@@ -4,7 +4,8 @@ import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption'
 import { markRegisteredFromInbound } from '@/lib/whatsapp/registration-from-inbound'
 import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
 import { mirrorInboundMedia } from '@/lib/whatsapp/mirror-inbound-media'
-import { normalizePhone } from '@/lib/whatsapp/phone-utils'
+import { keepDelivery, retryDeliveries, settleDelivery } from '@/lib/whatsapp/inbound-safety'
+import { isValidE164, normalizePhone } from '@/lib/whatsapp/phone-utils'
 import {
   hasUsableIdentity,
   identityDisplayName,
@@ -101,6 +102,14 @@ interface WhatsAppMessage {
    * payload and mirrors the label into it).
    */
   button?: { text?: string; payload?: string }
+  /**
+   * Shared contact cards. `origin: 'contact_request'` means the customer
+   * tapped our "share contact info" button, so the number is their own.
+   */
+  contacts?: Array<{
+    origin?: string
+    phones?: Array<{ phone?: string; wa_id?: string }>
+  }>
   /** Present when the customer swipe-replies to one of our messages. */
   context?: { id: string }
   /**
@@ -286,15 +295,45 @@ export async function POST(request: Request) {
   // (see issue #301). `after()` hands the callback to the runtime, which
   // keeps the function alive until it resolves (within the route's
   // maxDuration).
+  //
+  // First keep a copy, so a save that fails below can be tried again. If even
+  // that fails, don't acknowledge: Meta then sends the message again.
+  const kept = await keepDelivery(supabaseAdmin(), signature!, rawBody, body)
+  if (kept === 'failed') {
+    return NextResponse.json({ error: 'Try again' }, { status: 503 })
+  }
+
   after(async () => {
+    await processDelivery(body, signer, kept === 'kept' ? signature : null)
+    await retryDeliveries(supabaseAdmin(), async (savedBody, savedSignature) => {
+      const savedSigner = verifyMetaWebhookSignature(savedBody, savedSignature)
+      if (savedSigner) {
+        await processDelivery(JSON.parse(savedBody), savedSigner, savedSignature)
+      }
+    })
+  })
+
+  return NextResponse.json({ status: 'received' }, { status: 200 })
+}
+
+/** Process a delivery, then forget our copy only if its messages were saved. */
+async function processDelivery(
+  body: { entry?: WhatsAppWebhookEntry[] },
+  signer: WebhookSigner,
+  keptAs: string | null
+) {
+  // Most failures are a momentary database hiccup, so try twice right away.
+  // Saved messages are skipped as duplicates on the second pass.
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
       await processWebhook(body, signer)
     } catch (error) {
       console.error('Error processing webhook:', error)
     }
-  })
-
-  return NextResponse.json({ status: 'received' }, { status: 200 })
+    if (!keptAs || (await settleDelivery(supabaseAdmin(), keptAs, body))) return
+    if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 2000))
+  }
+  console.error('[webhook] messages not saved yet; kept for retry')
 }
 
 async function resolveAccountForPhoneNumber(
@@ -367,7 +406,7 @@ async function processWebhook(
       }
 
       // Handle incoming messages
-      if (!value.messages || !value.contacts) continue
+      if (!value.messages) continue
 
       const phoneNumberId = value.metadata.phone_number_id
 
@@ -417,7 +456,7 @@ async function processWebhook(
 
       for (let i = 0; i < value.messages.length; i++) {
         const message = value.messages[i]
-        const contact = value.contacts[i] || value.contacts[0]
+        const contact = value.contacts?.[i] ?? value.contacts?.[0]
 
         await processMessage(
           message,
@@ -605,6 +644,38 @@ async function handleReaction(
   }
 }
 
+function sharedPhone(message: WhatsAppMessage): string {
+  const phone = message.contacts?.[0]?.phones?.[0]
+  return normalizePhone(phone?.wa_id || phone?.phone || '')
+}
+
+/**
+ * Keep the number a hidden customer chose to give us. Only from our own
+ * request button: a card shared by hand may be someone else's number.
+ */
+async function saveSharedPhone(
+  message: WhatsAppMessage,
+  contact: ContactRow
+): Promise<boolean> {
+  const phone = sharedPhone(message)
+  if (message.contacts?.[0]?.origin !== 'contact_request') return false
+  if (!isValidE164(phone)) return false
+  const known = normalizePhone(contact.phone ?? '')
+  if (known) return known === phone
+  const { error } = await supabaseAdmin()
+    .from('contacts')
+    .update({ phone, updated_at: new Date().toISOString() })
+    .eq('id', contact.id)
+    .eq('phone', '')
+  if (error) {
+    // Usually another contact already has this number. The message still
+    // shows it in the chat.
+    console.error('[webhook] shared phone not saved:', error.message)
+    return false
+  }
+  return true
+}
+
 async function processMessage(
   message: WhatsAppMessage,
   contact: WaContactPayload | undefined,
@@ -683,7 +754,7 @@ async function processMessage(
 
   // Parse message content based on type
   const {
-    contentText,
+    contentText: parsedText,
     mediaUrl,
     mediaType,
     interactiveReplyId,
@@ -695,6 +766,14 @@ async function processMessage(
     accessToken,
     mirrorMedia ? { accountId } : null
   )
+
+
+  // Once saved, the number stays out of the chat text: there it would show
+  // on screen without the click the rest of the app asks for.
+  const contentText =
+    message.type === 'contacts' && (await saveSharedPhone(message, contactRecord))
+      ? 'Shared their phone number'
+      : parsedText
 
   // Resolve swipe-reply context if present. A missing parent is fine —
   // we just store NULL and the UI renders the message without a quote.
@@ -1203,6 +1282,14 @@ async function parseMessageContent(
         ...empty,
         contentText: label || payload,
         interactiveReplyId: payload || label,
+      }
+    }
+
+    case 'contacts': {
+      const phone = sharedPhone(message)
+      return {
+        ...empty,
+        contentText: phone ? `Shared a phone number: +${phone}` : 'Shared a contact',
       }
     }
 

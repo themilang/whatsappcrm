@@ -6,7 +6,7 @@ import {
 const NOW = Date.parse('2026-12-26T12:00:00Z');
 const ago = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
 const lead = (over: Partial<LeadRow> = {}): LeadRow => ({
-  contactId: 'c', name: 'A', handle: '977', conversationId: 'v', lastInboundAt: ago(1), lastMessage: 'hi',
+  contactId: 'c', name: 'A', handle: '977', phone: '977', reachable: true, conversationId: 'v', lastInboundAt: ago(1), lastMessage: 'hi',
   lastMessageAt: ago(1), list_id: null, stage: 'new', follow_up_on: null, note: null, ...over,
 });
 
@@ -29,6 +29,7 @@ describe('leads', () => {
     expect(isClosingSoon(lead({ lastInboundAt: ago(2) }), NOW)).toBe(false);
     expect(isClosingSoon(lead({ lastInboundAt: ago(25) }), NOW)).toBe(false);
     expect(isClosingSoon(lead({ lastInboundAt: ago(21), stage: 'lost' }), NOW)).toBe(false);
+    expect(isClosingSoon(lead({ lastInboundAt: ago(21), reachable: false }), NOW)).toBe(false);
   });
   it('shows today and overdue follow-ups, not future or finished ones', () => {
     expect(isFollowUpDue(lead({ follow_up_on: '2026-12-26' }), '2026-12-26')).toBe(true);

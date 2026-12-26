@@ -5,12 +5,9 @@ import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { canSendMessages } from "@/lib/auth/roles";
 import { cn } from "@/lib/utils";
-import type { Contact, Deal, ContactNote, Tag } from "@/types";
+import type { Contact, Conversation, Deal, ContactNote, Tag } from "@/types";
 import {
-  Phone,
   Mail,
-  Copy,
-  Check,
   User,
   Tag as TagIcon,
   DollarSign,
@@ -34,15 +31,18 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { format } from "date-fns";
 import { useLocale, useTranslations } from "next-intl";
 import { getDateLocale } from "@/i18n/date-locale";
-import { contactHandle } from "@/lib/whatsapp/wa-identity";
+import { replyTimeLeft } from "@/lib/leads";
+import { contactDisplayName } from "@/lib/contacts/format-phone";
+import { ContactPhone } from "@/components/leads/contact-phone";
 import { ContactLeadPanel } from "@/components/leads/contact-lead-panel";
 import { addContactTag, deleteContactTag } from "@/lib/contacts/tag-api";
 
 interface ContactSidebarProps {
   contact: Contact | null;
+  conversation: Conversation | null;
 }
 
-export function ContactSidebar({ contact }: ContactSidebarProps) {
+export function ContactSidebar({ contact, conversation }: ContactSidebarProps) {
   const tSidebar = useTranslations("Inbox.sidebar");
   const dateLocale = getDateLocale(useLocale());
   const tLeads = useTranslations("Leads");
@@ -50,7 +50,11 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
 
   const { accountId, accountRole } = useAuth();
   const canManageContactTags = accountRole ? canSendMessages(accountRole) : false;
-  const [copied, setCopied] = useState(false);
+  const [openedAt] = useState(() => Date.now());
+  const askIn =
+    conversation && replyTimeLeft(conversation.last_inbound_at ?? null, openedAt) > 0
+      ? conversation.id
+      : null;
   const [deals, setDeals] = useState<Deal[]>([]);
   const [notes, setNotes] = useState<ContactNote[]>([]);
   const [tags, setTags] = useState<(Tag & { contact_tag_id: string })[]>([]);
@@ -122,19 +126,6 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
     }
   }, [contact, fetchContactData, savingTags, tags, tSidebar]);
 
-  const handleCopyPhone = useCallback(async () => {
-    // Copies whatever the row displays — a BSUID-only contact has no
-    // phone number to copy, but its @username still identifies them.
-    const handle = contact ? contactHandle(contact) : '';
-    if (!handle) return;
-    await navigator.clipboard.writeText(handle);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-    // Dep is the whole `contact` object (not `contact?.phone`) so the
-    // React Compiler's inference agrees with the manual dep list —
-    // fixes the `preserve-manual-memoization` lint error.
-  }, [contact]);
-
   const handleAddNote = useCallback(async () => {
     if (!contact || !newNote.trim()) return;
     if (!accountId) return;
@@ -172,7 +163,7 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
     );
   }
 
-  const displayName = contact.name || contactHandle(contact);
+  const displayName = contactDisplayName(contact) || tLeads("noName");
   const initials = displayName.charAt(0).toUpperCase();
 
   return (
@@ -202,21 +193,12 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
 
           {/* Phone */}
           <div className="mt-4 space-y-2">
-            <button
-              onClick={handleCopyPhone}
-              style={{ cursor: "pointer" }}
-              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted"
-            >
-              <Phone className="h-4 w-4 text-muted-foreground" />
-              <span className="flex-1 text-left">
-                {contactHandle(contact)}
-              </span>
-              {copied ? (
-                <Check className="h-3 w-3 text-primary" />
-              ) : (
-                <Copy className="h-3 w-3 text-muted-foreground" />
+            <div className="px-3 text-center">
+              {!contact.phone && contact.wa_username && (
+                <p className="text-sm text-muted-foreground">@{contact.wa_username}</p>
               )}
-            </button>
+              <ContactPhone phone={contact.phone} askIn={askIn} />
+            </div>
 
             {contact.email && (
               <div className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted-foreground">

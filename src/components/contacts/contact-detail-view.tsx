@@ -28,10 +28,8 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
-  Phone,
   Mail,
   Building2,
-  Copy,
   Check,
   Loader2,
   Plus,
@@ -43,7 +41,8 @@ import {
 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { planCustomValueWrites } from '@/lib/contacts/custom-value-writes';
-import { contactHandle } from '@/lib/whatsapp/wa-identity';
+import { ContactPhone } from '@/components/leads/contact-phone';
+import { contactDisplayName } from '@/lib/contacts/format-phone';
 import { parseInternationalPhone } from '@/lib/whatsapp/phone-utils';
 import { ContactReferralSourceLine } from '@/components/contacts/contact-referral-source';
 
@@ -67,7 +66,6 @@ export function ContactDetailView({
 
   const [contact, setContact] = useState<Contact | null>(null);
   const [loading, setLoading] = useState(false);
-  const [copiedPhone, setCopiedPhone] = useState(false);
 
   // Send template — lets the business initiate (or re-open) a conversation
   // with this contact by sending an approved template. The send route
@@ -196,15 +194,9 @@ export function ContactDetailView({
     }
   }, [open, contactId, fetchContact, fetchTags, fetchNotes, fetchCustomFields, fetchDeals]);
 
-  async function copyPhone() {
-    if (!contact) return;
-    await navigator.clipboard.writeText(contactHandle(contact));
-    setCopiedPhone(true);
-    setTimeout(() => setCopiedPhone(false), 2000);
-  }
-
   async function saveDetails() {
-    if (!contactId || !editPhone.trim()) {
+    // Someone whose number WhatsApp hides can still be given a name.
+    if (!contactId || (!editPhone.trim() && contact?.phone)) {
       toast.error(t('toastPhoneRequired'));
       return;
     }
@@ -395,24 +387,13 @@ export function ContactDetailView({
                 </Avatar>
                 <div className="flex-1 min-w-0">
                   <SheetTitle className="text-popover-foreground truncate">
-                    {contact.name || t('unnamed')}
+                    {contactDisplayName(contact) || t('unnamed')}
                   </SheetTitle>
                   <SheetDescription className="text-muted-foreground text-xs mt-0.5">
                     {t('contactDetailsDesc')}
                   </SheetDescription>
                   <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-muted-foreground">
-                    <button
-                      onClick={copyPhone}
-                      className="flex items-center gap-1 hover:text-primary transition-colors cursor-pointer"
-                    >
-                      <Phone className="size-3" />
-                      {contactHandle(contact)}
-                      {copiedPhone ? (
-                        <Check className="size-3 text-primary" />
-                      ) : (
-                        <Copy className="size-3" />
-                      )}
-                    </button>
+                    <ContactPhone key={contact.id} phone={contact.phone} askIn={null} />
                     {contact.email && (
                       <span className="flex items-center gap-1">
                         <Mail className="size-3" />
@@ -502,7 +483,8 @@ export function ContactDetailView({
                     <Input
                       value={editPhone}
                       onChange={(e) => setEditPhone(e.target.value)}
-                      className="bg-muted border-border text-foreground h-8 text-sm"
+                      // Dots until clicked, so nobody nearby can read it.
+                      className="[-webkit-text-security:disc] focus:[-webkit-text-security:none] bg-muted border-border text-foreground h-8 text-sm"
                     />
                   </div>
                   <div className="space-y-1.5">

@@ -1,3 +1,4 @@
+import { maskPhone } from '@/lib/contacts/format-phone';
 import type { ContentType, SenderType } from "@/types";
 
 /**
@@ -168,7 +169,7 @@ export function pickContactDisplayName(contact: {
   if (!contact) return null;
   if (contact.name?.trim()) return contact.name.trim();
   if (contact.wa_username?.trim()) return `@${contact.wa_username.trim()}`;
-  if (contact.phone?.trim()) return contact.phone.trim();
+  if (contact.phone?.trim()) return maskPhone(contact.phone);
   return null;
 }
 

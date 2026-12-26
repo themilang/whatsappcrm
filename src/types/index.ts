@@ -204,7 +204,7 @@ export interface Conversation {
 // Notifications (migration 027)
 // ============================================================
 
-export type NotificationType = 'conversation_assigned' | 'morning_summary';
+export type NotificationType = 'conversation_assigned' | 'morning_summary' | 'message_not_saved';
 
 export interface Notification {
   id: string;

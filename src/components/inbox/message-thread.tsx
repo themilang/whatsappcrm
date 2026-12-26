@@ -60,7 +60,8 @@ import {
   matchMessageTemplate,
   templateNamesInMessages,
 } from "@/lib/whatsapp/template-message-view";
-import { contactHandle } from "@/lib/whatsapp/wa-identity";
+import { ContactPhone } from "@/components/leads/contact-phone";
+import { contactDisplayName } from "@/lib/contacts/format-phone";
 import { resolveAssignmentResult } from "@/lib/inbox/assignment";
 import { fetchOlderMessagePage } from "@/lib/inbox/message-history";
 import {
@@ -190,6 +191,7 @@ export function MessageThread({
 }: MessageThreadProps) {
   const t = useTranslations("Inbox.messageThread");
   const locale = useLocale();
+  const tLeads = useTranslations("Leads");
   const tTimer = useTranslations("Inbox.sessionTimer");
   const tQuote = useTranslations("Inbox.replyQuote");
 
@@ -862,8 +864,8 @@ export function MessageThread({
     return map;
   }, [reactions]);
 
-  const contactDisplayName =
-    contact?.name || (contact ? contactHandle(contact) : "") || t("customer");
+  const customerName =
+    (contact && contactDisplayName(contact)) || t("customer");
 
   // Author label for a quoted message: "You" when we sent the parent,
   // contact name when the customer sent it.
@@ -871,9 +873,9 @@ export function MessageThread({
     (m: Message): string => {
       const isAgentMsg =
         m.sender_type === "agent" || m.sender_type === "bot";
-      return isAgentMsg ? t("you") : contactDisplayName;
+      return isAgentMsg ? t("you") : customerName;
     },
-    [contactDisplayName, t],
+    [customerName, t],
   );
 
   const handleStartReply = useCallback(
@@ -989,7 +991,7 @@ export function MessageThread({
     );
   }
 
-  const displayName = contact.name || contactHandle(contact);
+  const displayName = contactDisplayName(contact) || tLeads("noName");
   const messageGroups = groupMessagesByDate(messages);
   const currentStatus = STATUS_OPTIONS.find(
     (s) => s.value === conversation.status
@@ -1031,9 +1033,11 @@ export function MessageThread({
           </div>
           <div className="min-w-0">
             <h2 className="truncate text-sm font-semibold text-foreground">{displayName}</h2>
-            <p className="truncate text-xs text-muted-foreground">
-              {contactHandle(contact)}
-            </p>
+            <ContactPhone
+              key={contact.id}
+              phone={contact.phone}
+              askIn={sessionInfo.expired ? null : conversation.id}
+            />
           </div>
           {/* Session timer badge — hidden on the narrowest phones so
               the name + back arrow keep their room. */}
@@ -1237,7 +1241,7 @@ export function MessageThread({
                           authorLabel:
                             parent.sender_type === "agent" || parent.sender_type === "bot"
                               ? t("me") 
-                              : contact?.name || contact?.phone || t("unknown"),
+                              : (contact && contactDisplayName(contact)) || t("unknown"),
                           preview: buildReplyPreview(parent, tQuote),
                         }
                       : null;
@@ -1319,7 +1323,7 @@ export function MessageThread({
         items={mediaGallery}
         activeId={mediaMessageId}
         onActiveIdChange={handleMediaChange}
-        contactLabel={contactDisplayName}
+        contactLabel={customerName}
       />
     </div>
   );

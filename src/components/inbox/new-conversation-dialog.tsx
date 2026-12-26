@@ -14,6 +14,7 @@ import {
 } from "@/lib/inbox/new-conversation";
 import { CONTACT_PICKER_LIMIT } from "@/lib/contacts/contact-picker";
 import { sendContactTemplate } from "@/lib/inbox/contact-template-send";
+import { contactDisplayName, maskPhone } from "@/lib/contacts/format-phone";
 import { contactHandle } from "@/lib/whatsapp/wa-identity";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -266,8 +267,8 @@ function ContactOption({
   unnamedLabel,
   onPick,
 }: ContactOptionProps) {
-  const handle = contactHandle(contact);
-  const displayName = contact.name?.trim() || handle || unnamedLabel;
+  const handle = contact.phone ? maskPhone(contact.phone) : contactHandle(contact);
+  const displayName = contactDisplayName(contact) || unnamedLabel;
 
   return (
     <button

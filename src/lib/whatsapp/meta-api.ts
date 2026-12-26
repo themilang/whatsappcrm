@@ -501,6 +501,27 @@ export async function sendTextMessage(
   })
 }
 
+/**
+ * Ask a customer who hides their number to share it. WhatsApp shows the
+ * text with its own "share contact info" button; a tap comes back as a
+ * `contacts` message with origin `contact_request`.
+ * Only works inside the 24-hour customer service window.
+ */
+export async function sendContactRequest(
+  args: SendTextMessageArgs
+): Promise<MetaSendResult> {
+  const { text, ...rest } = args
+  return postMessage({
+    ...rest,
+    type: 'interactive',
+    payload: {
+      type: 'request_contact_info',
+      body: { text },
+      action: { name: 'request_contact_info' },
+    },
+  })
+}
+
 export type MediaKind = 'image' | 'video' | 'document' | 'audio'
 
 export interface SendMediaMessageArgs {

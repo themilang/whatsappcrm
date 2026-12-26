@@ -8,6 +8,7 @@ import {
   normalizeConversations,
 } from "@/lib/inbox/conversations";
 import { applyInboxFilter, type InboxFilter } from "@/lib/inbox/inbox-filters";
+import { contactDisplayName } from "@/lib/contacts/format-phone";
 import { cn } from "@/lib/utils";
 import type { Conversation, ConversationStatus, Tag } from "@/types";
 import { Search, ChevronDown, X, SquarePen } from "lucide-react";
@@ -464,7 +465,8 @@ function ConversationItem({
 }: ConversationItemProps) {
   const dateLocale = getDateLocale(useLocale());
   const contact = conversation.contact;
-  const displayName = contact?.name || contact?.phone || t("unknown");
+  const tLeads = useTranslations("Leads");
+  const displayName = (contact && contactDisplayName(contact)) || tLeads("noName");
   const initials = displayName.charAt(0).toUpperCase();
 
   const handleClick = useCallback(() => {

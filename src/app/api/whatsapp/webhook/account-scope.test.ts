@@ -53,6 +53,11 @@ function makeQuery(table: string) {
   return query
 }
 
+vi.mock('@/lib/whatsapp/inbound-safety', () => ({
+  keepDelivery: vi.fn(async () => 'nothing'),
+  settleDelivery: vi.fn(async () => true),
+  retryDeliveries: vi.fn(async () => 0),
+}))
 vi.mock('next/server', () => ({
   after: (cb: () => Promise<void> | void) => {
     h.afterCallbacks.push(cb)

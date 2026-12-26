@@ -1,4 +1,5 @@
-import { contactHandle } from '@/lib/whatsapp/wa-identity';
+import { contactDisplayName } from '@/lib/contacts/format-phone';
+import { contactHandle, resolveContactSendTarget } from '@/lib/whatsapp/wa-identity';
 
 export const LEAD_STAGES = ['new', 'interested', 'demo', 'payment', 'joined', 'lost'] as const;
 export type LeadStage = (typeof LEAD_STAGES)[number];
@@ -30,6 +31,9 @@ export interface LeadRow extends LeadFieldsValue {
   contactId: string;
   name: string;
   handle: string;
+  phone: string | null;
+  /** False when neither a number nor a WhatsApp ID is known, so no message can be sent. */
+  reachable: boolean;
   conversationId: string | null;
   lastInboundAt: string | null;
   lastMessage: string | null;
@@ -69,8 +73,10 @@ export function toLeadRow(raw: RawLeadContact): LeadRow {
     follow_up_on: lead.follow_up_on,
     note: lead.note,
     contactId: raw.id,
-    name: raw.name?.trim() || handle,
+    name: contactDisplayName(raw),
     handle,
+    phone: raw.phone,
+    reachable: resolveContactSendTarget(raw) !== null,
     conversationId: conversation?.id ?? null,
     lastInboundAt: conversation?.last_inbound_at ?? null,
     lastMessage: conversation?.last_message_text ?? null,
@@ -98,7 +104,7 @@ const isFinished = (lead: { stage: LeadStage }) => lead.stage === 'joined' || le
 
 export function isClosingSoon(lead: LeadRow, now: number): boolean {
   const left = replyTimeLeft(lead.lastInboundAt, now);
-  return !isFinished(lead) && left > 0 && left <= CLOSING_SOON_MS;
+  return lead.reachable && !isFinished(lead) && left > 0 && left <= CLOSING_SOON_MS;
 }
 
 /** Due today or overdue. `today` is the user's own date, yyyy-MM-dd. */
